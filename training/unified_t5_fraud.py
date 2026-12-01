@@ -37,8 +37,8 @@ from transformers import (
     AutoModelForSeq2SeqLM,
     AutoTokenizer,
     DataCollatorForSeq2Seq,
-    Trainer,
-    TrainingArguments,
+    Seq2SeqTrainer,
+    Seq2SeqTrainingArguments,
 )
 from sklearn.model_selection import train_test_split
 
@@ -108,11 +108,10 @@ def tokenize_examples(tokenizer, examples: List[Seq2SeqExample],
                        max_length=max_source_len,
                        truncation=True,
                        padding=False)
-    with tokenizer.as_target_tokenizer():
-        labels = tokenizer([e.target for e in examples],
-                           max_length=max_target_len,
-                           truncation=True,
-                           padding=False)
+    labels = tokenizer(text_target=[e.target for e in examples],
+                       max_length=max_target_len,
+                       truncation=True,
+                       padding=False)
     inputs["labels"] = labels["input_ids"]
     return inputs
 
@@ -230,14 +229,18 @@ def main():
                 truncation=True,
                 padding='max_length',
             )
-            with tokenizer.as_target_tokenizer():
-                labels = tokenizer(
-                    e.target,
-                    max_length=args.max_target_length,
-                    truncation=True,
-                    padding='max_length',
-                )
-            model_inputs['labels'] = labels['input_ids']
+            labels = tokenizer(
+                text_target=e.target,
+                max_length=args.max_target_length,
+                truncation=True,
+                padding='max_length',
+            )
+            # -100 keeps padding out of the loss; the collator only does this
+            # for padding it adds itself, and these labels are already padded.
+            model_inputs['labels'] = [
+                (tid if tid != tokenizer.pad_token_id else -100)
+                for tid in labels['input_ids']
+            ]
             return model_inputs
 
     train_ds = SimpleMapDataset(train_examples)
@@ -245,15 +248,15 @@ def main():
 
     data_collator = DataCollatorForSeq2Seq(tokenizer=tokenizer, model=model)
 
-    training_args = TrainingArguments(
+    training_args = Seq2SeqTrainingArguments(
         output_dir=args.output_dir,
         learning_rate=args.learning_rate,
         per_device_train_batch_size=args.per_device_train_batch_size,
         per_device_eval_batch_size=args.per_device_eval_batch_size,
         num_train_epochs=args.num_train_epochs,
         weight_decay=args.weight_decay,
-        warmup_ratio=args.warmup_ratio,
-        evaluation_strategy='epoch',
+        warmup_steps=args.warmup_ratio,  # a float in [0, 1) is a ratio of total steps
+        eval_strategy='epoch',
         save_strategy='epoch',
         logging_steps=50,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
@@ -266,7 +269,8 @@ def main():
 
     def compute_metrics(eval_pred):
         preds, labels_ids = eval_pred
-        # Decode predictions
+        # Generated batches are padded with -100 when gathered; decode them as padding
+        preds = [[(tid if tid != -100 else tokenizer.pad_token_id) for tid in seq] for seq in preds]
         pred_texts = tokenizer.batch_decode(preds, skip_special_tokens=True)
         # Replace -100 with pad_token_id before decoding labels
         labels_ids = [[(lid if lid != -100 else tokenizer.pad_token_id) for lid in seq] for seq in labels_ids]
@@ -294,12 +298,12 @@ def main():
         acc = correct / max(1, len(gold_labels))
         return {"label_accuracy": acc}
 
-    trainer = Trainer(
+    trainer = Seq2SeqTrainer(
         model=model,
         args=training_args,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
-        tokenizer=tokenizer,
+        processing_class=tokenizer,
         data_collator=data_collator,
         compute_metrics=compute_metrics,
     )

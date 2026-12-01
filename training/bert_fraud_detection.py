@@ -15,9 +15,10 @@ Features:
 import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
+from torch.optim import AdamW
 from transformers import (
     BertTokenizer, BertForSequenceClassification,
-    AdamW, get_linear_schedule_with_warmup
+    get_linear_schedule_with_warmup
 )
 import pandas as pd
 import numpy as np
@@ -132,7 +133,8 @@ class BERTFraudClassifier:
         criterion = nn.CrossEntropyLoss(weight=class_weights)
         
         # Optimizer and scheduler
-        optimizer = AdamW(self.model.parameters(), lr=learning_rate)
+        # transformers.AdamW (removed in v5) defaulted to eps=1e-6 and no weight decay
+        optimizer = AdamW(self.model.parameters(), lr=learning_rate, eps=1e-6, weight_decay=0.0)
         total_steps = len(train_loader) * epochs
         scheduler = get_linear_schedule_with_warmup(
             optimizer,
