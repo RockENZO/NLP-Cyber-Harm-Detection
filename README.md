@@ -37,7 +37,7 @@ The default input is `../data/artifacts/verified/` (CSV plus provenance). Traini
 
 ## Historical BERT smoke demo
 
-The BERT checkpoint and tokenizer are tracked with Git LFS. From the repository root:
+The BERT checkpoint and tokenizer are tracked with Git LFS. The root `requirements.txt` (BERT/T5 demos and training scripts) needs Python 3.12 or later. From the repository root:
 
 ```bash
 GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/RockENZO/NLP-Cyber-Harm-Detection.git
