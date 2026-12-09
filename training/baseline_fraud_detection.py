@@ -21,7 +21,7 @@ from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
-from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
+from sklearn.metrics import classification_report, confusion_matrix, f1_score, make_scorer, roc_auc_score
 from sklearn.preprocessing import LabelEncoder
 import re
 import nltk
@@ -50,7 +50,11 @@ class FraudDetectionBaseline:
         self.label_encoder = LabelEncoder()
         self.models = {}
         self.results = {}
-        
+
+    def _fraud_code(self):
+        """Encoded value of the 'fraud' label (LabelEncoder sorts classes, so it is not always 1)."""
+        return int(self.label_encoder.transform(['fraud'])[0])
+
     def load_sample_data(self):
         """
         Load fraud/scam data from CSV dataset
@@ -218,12 +222,14 @@ class FraudDetectionBaseline:
         """
         # Predictions
         y_pred = model.predict(X_test)
-        y_pred_proba = model.predict_proba(X_test)[:, 1]
+        fraud = self._fraud_code()
+        fraud_column = list(model.classes_).index(fraud)
+        y_pred_proba = model.predict_proba(X_test)[:, fraud_column]
         
-        # Metrics
+        # Metrics (fraud is the positive class)
         report = classification_report(y_test, y_pred, output_dict=True)
         cm = confusion_matrix(y_test, y_pred)
-        auc = roc_auc_score(y_test, y_pred_proba)
+        auc = roc_auc_score(y_test == fraud, y_pred_proba)
         
         # Store results
         self.results[model_name] = {
@@ -300,9 +306,10 @@ class FraudDetectionBaseline:
         return {
             'message': message,
             'prediction': predicted_label,
+            # predict_proba columns follow model.classes_ (encoded, sorted labels)
             'probability': {
-                'normal': probability[0],
-                'fraud': probability[1]
+                label: float(p) for label, p in
+                zip(self.label_encoder.inverse_transform(model.classes_), probability)
             },
             'confidence': max(probability)
         }
@@ -349,7 +356,8 @@ class FraudDetectionBaseline:
         y_full = self.data['label_encoded']
         
         for model_name, model in self.models.items():
-            cv_scores = cross_val_score(model, X_full, y_full, cv=5, scoring='f1')
+            fraud_f1 = make_scorer(f1_score, pos_label=self._fraud_code())
+            cv_scores = cross_val_score(model, X_full, y_full, cv=5, scoring=fraud_f1)
             print(f"{model_name}: {cv_scores.mean():.3f} (+/- {cv_scores.std() * 2:.3f})")
         
         # Test predictions
