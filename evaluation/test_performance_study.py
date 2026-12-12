@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from performance_study import LABELS,prepare,template_id,source_role,read_split,metrics
+from unittest import mock
+import performance_study
+from performance_study import LABELS,prepare,template_id,source_role,read_split,metrics,select
 
 class StudyTests(unittest.TestCase):
     def test_template_normalization(self):
@@ -61,5 +63,50 @@ class StudyTests(unittest.TestCase):
 
     def test_unknown_official_split_rejected(self):
         with self.assertRaises(ValueError):source_role({'dataset':'difraud_sms','source_file':'other.csv'})
+
+def write_fixture(root,skip=None):
+    data=root/'data.csv';origins=root/'provenance.jsonl';rows=[];provenance=[]
+    for label in LABELS:
+        for role,filename in [('train','train'),('val','validation'),('test','test')]:
+            if (label,role)==skip:continue
+            text=label+' '+role+' distinctive message'
+            rows.append(dict(text=text,detailed_category=label))
+            provenance.append(dict(sample_id=hashlib.sha256(text.encode()).hexdigest(),row_index=len(provenance),dataset='difraud_fixture',source_file='difraud/fixture/'+filename+'.jsonl'))
+    with data.open('w',newline='') as f:
+        writer=csv.DictWriter(f,fieldnames=rows[0].keys());writer.writeheader();writer.writerows(rows)
+    origins.write_text(''.join(json.dumps(row)+'\n' for row in provenance))
+    return data,origins
+
+
+class FrozenOutputTests(unittest.TestCase):
+    def test_failed_prepare_leaves_no_partial_study(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            data,origins=write_fixture(root,skip=('phishing','val'))
+            # The coverage check used to run after train.jsonl was written, so the
+            # retry below was refused with 'Output already exists'.
+            with self.assertRaisesRegex(ValueError,'all nine classes'):prepare(data,origins,root/'study')
+            self.assertEqual(sorted(p.name for p in root.iterdir()),['data.csv','provenance.jsonl'])
+            data,origins=write_fixture(root)
+            self.assertEqual(prepare(data,origins,root/'study')['counts'],{'train':9,'val':9,'test':9})
+            self.assertEqual(sorted(p.name for p in (root/'study').iterdir()),
+                             ['manifest.json','test.jsonl','train.jsonl','val.jsonl'])
+            self.assertEqual(len(read_split(root/'study','val')),9)
+            self.assertEqual(sorted(p.name for p in root.iterdir()),['data.csv','provenance.jsonl','study'])
+
+    def test_failed_select_leaves_no_run_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run=Path(temporary)/'models'
+            def crash(study,staging):
+                (staging/'word_baseline.joblib').write_bytes(b'partial')
+                raise MemoryError('fit failed')
+            with mock.patch.object(performance_study,'_select',crash):
+                with self.assertRaises(MemoryError):select(Path(temporary)/'split',run)
+            self.assertEqual(list(Path(temporary).iterdir()),[])
+            def finish(study,staging):(staging/'selection.json').write_text('{}')
+            with mock.patch.object(performance_study,'_select',finish):select(Path(temporary)/'split',run)
+            self.assertEqual([p.name for p in run.iterdir()],['selection.json'])
+            with self.assertRaisesRegex(ValueError,'Run exists'):select(Path(temporary)/'split',run)
+
 
 if __name__=='__main__':unittest.main()

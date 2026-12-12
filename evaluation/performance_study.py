@@ -1,12 +1,16 @@
 """Fresh nine-class study: explicit split, template grouping, validation-only selection."""
 import argparse
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import csv
 import hashlib
 import itertools
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import tempfile
 import unicodedata
 from source_baseline import digest_file
 from evaluate_predictions import score_rows
@@ -22,6 +26,26 @@ def template_id(text):
     normalized=re.sub(r'\d+',' <number> ',normalized)
     normalized=' '.join(normalized.split())
     return hashlib.sha256(normalized.encode()).hexdigest()
+
+
+@contextmanager
+def staged_directory(target,exists_message):
+    """Build a frozen output beside target and publish it only if every step succeeds.
+
+    A failed run used to leave a partial directory that the exists check then
+    refused on every retry, even after the input was fixed.
+    """
+    if target.exists():raise ValueError(exists_message)
+    target.parent.mkdir(parents=True,exist_ok=True)
+    staging=Path(tempfile.mkdtemp(prefix='.'+target.name+'.partial-',dir=target.parent))
+    # mkdtemp is owner-only; keep the mode a plain mkdir would have produced.
+    umask=os.umask(0);os.umask(umask);staging.chmod(0o777&~umask)
+    try:
+        yield staging
+        if target.exists():raise ValueError(exists_message)
+        staging.rename(target)
+    finally:
+        shutil.rmtree(staging,ignore_errors=True)
 
 
 def source_role(source):
@@ -60,7 +84,8 @@ def prepare(data,provenance,output):
         splits[role].append(representative)
         excluded['normalized_duplicates']+=len(rows)-1
         promotion+=len(roles)>1
-    output.mkdir(parents=True)
+    for role,rows in splits.items():
+        if set(r['detailed_category'] for r in rows)!=set(LABELS):raise ValueError('Every split must support all nine classes')
     manifest={'protocol':'newly fitted nine-class in-corpus comparison; official DIFrauD test/validation boundaries retained after template grouping',
               'template_rule':RULE,'seed':20260930,'input_sha256':digest_file(data),'provenance_sha256':digest_file(provenance),
               'input_rows':len(seen),'groups':len(groups),'excluded':dict(excluded),'official_group_promotions':promotion,
@@ -71,11 +96,11 @@ def prepare(data,provenance,output):
                   'The historical models may have trained on these records; this study fits new models from scratch.',
                   'Normalization catches some templates, not every semantic near duplicate.',
                   'Inherited source labels, synthetic records and source-specific shortcuts limit external generalization.']}
-    for role,rows in splits.items():
-        if set(r['detailed_category'] for r in rows)!=set(LABELS):raise ValueError('Every split must support all nine classes')
-        with (output/(role+'.jsonl')).open('w') as f:
-            for row in rows:f.write(json.dumps(row,ensure_ascii=False)+'\n')
-    (output/'manifest.json').write_text(json.dumps(manifest,indent=2,sort_keys=True)+'\n')
+    with staged_directory(output,'Output already exists') as staging:
+        for role,rows in splits.items():
+            with (staging/(role+'.jsonl')).open('w') as f:
+                for row in rows:f.write(json.dumps(row,ensure_ascii=False)+'\n')
+        (staging/'manifest.json').write_text(json.dumps(manifest,indent=2,sort_keys=True)+'\n')
     return {k:v for k,v in manifest.items() if k!='split_ids'}
 
 
@@ -108,6 +133,10 @@ def metrics(rows,predictions):
 
 def select(study,run):
     if run.exists():raise ValueError('Run exists')
+    with staged_directory(run,'Run exists') as staging:_select(study,staging)
+
+
+def _select(study,run):
     import joblib,numpy as np,platform,sklearn,time
     from sklearn.pipeline import Pipeline,FeatureUnion
     from sklearn.feature_extraction.text import TfidfVectorizer
@@ -116,7 +145,7 @@ def select(study,run):
     train=read_split(study,'train');val=read_split(study,'val')
     texts=[r['text'] for r in train];targets=[r['detailed_category'] for r in train]
     candidates=[('word_baseline',False,None,1.0),('word_char_balanced',True,'balanced',1.0)]
-    run.mkdir(parents=True);leaderboard=[]
+    leaderboard=[]
     with threadpool_limits(limits=2):
         for name,hybrid,weight,c in candidates:
             start=time.monotonic()
