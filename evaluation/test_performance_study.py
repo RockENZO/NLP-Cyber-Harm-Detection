@@ -78,6 +78,30 @@ def write_fixture(root,skip=None):
     return data,origins
 
 
+class InputSnapshotTests(unittest.TestCase):
+    def test_manifest_hashes_identify_the_parsed_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            data,origins=write_fixture(root)
+            originals={path:path.read_bytes() for path in (data,origins)}
+            original_template_id=performance_study.template_id
+            def replace_inputs_mid_parse(text):
+                # A dataset rebuild atomically replaces both inputs while prepare
+                # is still parsing the previous files.
+                for path in originals:
+                    if path.read_bytes()==originals[path]:
+                        (root/'rebuilt').write_bytes(b'rebuilt '+path.name.encode())
+                        (root/'rebuilt').replace(path)
+                return original_template_id(text)
+            with mock.patch.object(performance_study,'template_id',replace_inputs_mid_parse):
+                report=prepare(data,origins,root/'study')
+            # The manifest used to hash the replaced files, not the rows it split.
+            self.assertEqual(report['input_sha256'],hashlib.sha256(originals[data]).hexdigest())
+            self.assertEqual(report['provenance_sha256'],hashlib.sha256(originals[origins]).hexdigest())
+            self.assertEqual(report['counts'],{'train':9,'val':9,'test':9})
+            self.assertEqual(len(read_split(root/'study','test')),9)
+
+
 class FrozenOutputTests(unittest.TestCase):
     def test_failed_prepare_leaves_no_partial_study(self):
         with tempfile.TemporaryDirectory() as temporary:

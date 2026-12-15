@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 import csv
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -61,7 +62,10 @@ def source_role(source):
 def prepare(data,provenance,output):
     if output.exists():raise ValueError('Output already exists')
     groups=defaultdict(list);seen=set()
-    with data.open(newline='') as stream,provenance.open() as origins:
+    # Parse and hash one byte snapshot of each input, so the manifest hashes
+    # identify the rows that were split even if a rebuild replaces the files.
+    data_bytes=data.read_bytes();provenance_bytes=provenance.read_bytes()
+    with io.StringIO(data_bytes.decode('utf-8'),newline='') as stream,io.StringIO(provenance_bytes.decode('utf-8')) as origins:
         for row,line in itertools.zip_longest(csv.DictReader(stream),origins):
             if row is None or line is None:raise ValueError('Provenance row counts differ')
             source=json.loads(line);identity=hashlib.sha256(row['text'].encode()).hexdigest()
@@ -87,7 +91,7 @@ def prepare(data,provenance,output):
     for role,rows in splits.items():
         if set(r['detailed_category'] for r in rows)!=set(LABELS):raise ValueError('Every split must support all nine classes')
     manifest={'protocol':'newly fitted nine-class in-corpus comparison; official DIFrauD test/validation boundaries retained after template grouping',
-              'template_rule':RULE,'seed':20260930,'input_sha256':digest_file(data),'provenance_sha256':digest_file(provenance),
+              'template_rule':RULE,'seed':20260930,'input_sha256':hashlib.sha256(data_bytes).hexdigest(),'provenance_sha256':hashlib.sha256(provenance_bytes).hexdigest(),
               'input_rows':len(seen),'groups':len(groups),'excluded':dict(excluded),'official_group_promotions':promotion,
               'counts':{role:len(rows) for role,rows in splits.items()},
               'class_support':{role:dict(Counter(r['detailed_category'] for r in rows)) for role,rows in splits.items()},
