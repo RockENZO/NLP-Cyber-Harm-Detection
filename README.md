@@ -68,6 +68,17 @@ ordered JSON array for another task. Absent classes remain in macro F1. Both the
 prediction CSV and label-file byte snapshots are hashed in the report. See
 [the input and reporting contract](docs/EVALUATION.md).
 
+Use `--reference` to verify both IDs and true labels against an independently
+frozen CSV. Add `--baseline` to see which classes gained correct predictions
+and which lost them, even when aggregate accuracy stays flat.
+
+```bash
+python evaluation/evaluate_predictions.py candidate.csv --reference truth.csv --baseline baseline.csv --output paired.json
+```
+
+[Reproduce the paired example](docs/EVALUATION.md#paired-prediction-audit) with synthetic inputs.
+Paired mode stores a truth and a baseline prediction per sample in addition to the input snapshots.
+
 The scorer aggregates prediction rows in one pass without retaining their CSV dictionaries; it still keeps exact byte/text snapshots for reproducible hashes. A [synthetic allocation study and reproduction recipe](docs/SCORER_PERFORMANCE.md) reports the scoped memory result separately from model quality.
 
 ## Repository map
