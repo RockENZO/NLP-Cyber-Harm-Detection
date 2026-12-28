@@ -1,10 +1,10 @@
 """Run a BERT classifier smoke check from any working directory."""
 
 import argparse
-from pathlib import Path
+
+from model_files import ModelFilesError, check_bert_files
 
 
-ROOT = Path(__file__).resolve().parents[1]
 LABELS = [
     "job_scam", "legitimate", "phishing", "popup_scam", "refund_scam",
     "reward_scam", "sms_spam", "ssn_scam", "tech_support_scam",
@@ -16,15 +16,10 @@ def main(argv=None):
     parser.add_argument("--text", default="Your appointment is confirmed for tomorrow")
     args = parser.parse_args(argv)
 
-    model_dir = ROOT / "models" / "bert_model"
-    tokenizer_dir = ROOT / "models" / "bert_tokenizer"
-    weights = model_dir / "model.safetensors"
-    if not weights.is_file():
-        parser.error("BERT weights are missing; run git lfs pull")
-    with weights.open("rb") as handle:
-        is_lfs_pointer = handle.read(7) == b"version"
-    if is_lfs_pointer:
-        parser.error("BERT weights are missing or are a Git LFS pointer; run git lfs pull")
+    try:
+        model_dir, tokenizer_dir = check_bert_files()
+    except ModelFilesError as error:
+        parser.error(str(error))
 
     import torch
     from transformers import BertForSequenceClassification, BertTokenizer

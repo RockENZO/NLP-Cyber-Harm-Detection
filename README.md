@@ -84,7 +84,7 @@ The scorer aggregates prediction rows in one pass without retaining their CSV di
 ## Repository map
 
 - `demos/quick_demo.py`: BERT inference smoke check
-- `demos/fraud_detection_demo.py`: interactive BERT exploration
+- `demos/fraud_detection_demo.py`: interactive BERT exploration on the same checkpoint (`python demos/fraud_detection_demo.py`, from any directory)
 - `training/`: baseline and model training scripts and notebooks
 - `models/`: saved checkpoints and tokenizers, many via Git LFS
 - `docs/`: architecture notes and evaluation protocol

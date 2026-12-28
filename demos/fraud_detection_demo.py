@@ -6,8 +6,8 @@ Fraud Detection Model Demo
 This script loads your trained BERT model from Kaggle and provides
 interactive fraud detection predictions.
 
-Usage:
-    python fraud_detection_demo.py
+Usage (from any directory):
+    python demos/fraud_detection_demo.py [--model-dir DIR] [--tokenizer-dir DIR]
 
 Features:
 - Load saved BERT model and tokenizer
@@ -17,28 +17,43 @@ Features:
 - Sample test cases for different fraud types
 """
 
-import torch
-import numpy as np
-import pandas as pd
-from transformers import BertTokenizer, BertForSequenceClassification
+import argparse
+import sys
 import warnings
+
+from model_files import (
+    BERT_MODEL_DIR,
+    BERT_TOKENIZER_DIR,
+    ModelFilesError,
+    check_bert_files,
+)
+
 warnings.filterwarnings('ignore')
+
+# Imported in FraudDetectionDemo.__init__, after the checkpoint files are checked.
+torch = None
 
 class FraudDetectionDemo:
     """
     Demo class for fraud detection using trained BERT model
     """
     
-    def __init__(self, model_path='../models/bert_model', tokenizer_path='../models/bert_tokenizer'):
+    def __init__(self, model_path=BERT_MODEL_DIR, tokenizer_path=BERT_TOKENIZER_DIR):
         """
         Initialize the demo with trained model and tokenizer
         
         Args:
             model_path: Path to saved BERT model directory
             tokenizer_path: Path to saved tokenizer directory
+
+        Raises:
+            ModelFilesError: a folder or file is missing, or the weights are a
+                Git LFS pointer. Checked before torch is imported.
         """
-        self.model_path = model_path
-        self.tokenizer_path = tokenizer_path
+        self.model_path, self.tokenizer_path = check_bert_files(model_path, tokenizer_path)
+        global torch
+        import torch
+
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         
         # Class labels based on your multiclass training
@@ -63,12 +78,14 @@ class FraudDetectionDemo:
         
     def _load_model(self):
         """Load the trained BERT model and tokenizer"""
+        from transformers import BertTokenizer, BertForSequenceClassification
+
         try:
             print("📥 Loading tokenizer...")
-            self.tokenizer = BertTokenizer.from_pretrained(self.tokenizer_path)
+            self.tokenizer = BertTokenizer.from_pretrained(str(self.tokenizer_path))
             
             print("📥 Loading BERT model...")
-            self.model = BertForSequenceClassification.from_pretrained(self.model_path)
+            self.model = BertForSequenceClassification.from_pretrained(str(self.model_path))
             self.model.to(self.device)
             self.model.eval()
             
@@ -286,15 +303,31 @@ class FraudDetectionDemo:
             self.print_prediction(result)
 
 
-def main():
-    """Main function to run the demo"""
+def main(argv=None):
+    """Main function to run the demo. Returns the process exit status."""
+    parser = argparse.ArgumentParser(description="Interactive BERT fraud detection demo")
+    parser.add_argument("--model-dir", default=BERT_MODEL_DIR,
+                        help="BERT model folder (default: models/bert_model in this repository)")
+    parser.add_argument("--tokenizer-dir", default=BERT_TOKENIZER_DIR,
+                        help="tokenizer folder (default: models/bert_tokenizer in this repository)")
+    args = parser.parse_args(argv)
+
     print("🚀 Fraud Detection Model Demo")
     print("=" * 40)
-    
+
     try:
-        # Initialize demo
-        demo = FraudDetectionDemo()
-        
+        demo = FraudDetectionDemo(args.model_dir, args.tokenizer_dir)
+    except ModelFilesError as error:
+        print(f"❌ {error}")
+        return 2
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        print("\nTroubleshooting:")
+        print("1. Install the demo dependencies: pip install -r requirements.txt")
+        print("2. Fetch the checkpoint: git lfs pull --include=\"models/bert_model/*\"")
+        return 1
+
+    try:
         # Show menu
         print("\n📋 Available Options:")
         print("1. Interactive demo (type text for prediction)")
@@ -313,15 +346,10 @@ def main():
         else:
             print("Invalid choice. Running interactive demo...")
             demo.interactive_demo()
-            
-    except Exception as e:
-        print(f"❌ Error: {e}")
-        print("\nTroubleshooting:")
-        print("1. Make sure your model files are in the '../models/' directory")
-        print("2. Check that you have the required packages installed:")
-        print("   pip install torch transformers")
-        print("3. Verify the model was saved correctly from Kaggle")
+    except (EOFError, KeyboardInterrupt):
+        print("\n👋 Thanks for using the fraud detection demo!")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
