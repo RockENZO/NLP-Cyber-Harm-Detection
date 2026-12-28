@@ -21,12 +21,20 @@ import argparse
 import sys
 import warnings
 
-from model_files import (
-    BERT_MODEL_DIR,
-    BERT_TOKENIZER_DIR,
-    ModelFilesError,
-    check_bert_files,
-)
+try:  # `from demos.fraud_detection_demo import FraudDetectionDemo`
+    from .model_files import (
+        BERT_MODEL_DIR,
+        BERT_TOKENIZER_DIR,
+        ModelFilesError,
+        check_bert_files,
+    )
+except ImportError:  # `python demos/fraud_detection_demo.py`
+    from model_files import (
+        BERT_MODEL_DIR,
+        BERT_TOKENIZER_DIR,
+        ModelFilesError,
+        check_bert_files,
+    )
 
 warnings.filterwarnings('ignore')
 

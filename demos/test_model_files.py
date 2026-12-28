@@ -91,6 +91,21 @@ class FraudDetectionDemoTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Git LFS pointer", result.stdout)
 
+    def test_package_imports_work_from_the_repository_root(self):
+        code = (
+            "import sys\n"
+            "from demos.fraud_detection_demo import FraudDetectionDemo\n"
+            "from demos import quick_demo\n"
+            "assert 'model_files' not in sys.modules\n"
+            "print(FraudDetectionDemo.__name__, quick_demo.LABELS[0])\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], cwd=DEMOS.parent,
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "FraudDetectionDemo job_scam")
+
 
 if __name__ == "__main__":
     unittest.main()

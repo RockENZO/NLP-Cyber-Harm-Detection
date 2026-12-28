@@ -2,7 +2,10 @@
 
 import argparse
 
-from model_files import ModelFilesError, check_bert_files
+try:  # `python -m demos.quick_demo`
+    from .model_files import ModelFilesError, check_bert_files
+except ImportError:  # `python demos/quick_demo.py`
+    from model_files import ModelFilesError, check_bert_files
 
 
 LABELS = [
