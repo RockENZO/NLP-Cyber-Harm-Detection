@@ -1,8 +1,10 @@
 # NLP Fraud Detection - historical BERT/T5 demo and training stack
 # Requires Python 3.12+ (numpy 2.5 has no wheels for older versions).
 # The current nine-class classifier study uses evaluation/requirements.txt instead.
-# Pins were resolved together on Python 3.12 and pip-audit reported no known
-# vulnerabilities across the full resolved set (2026-12-01).
+# Pins were resolved together on Python 3.12. pip-audit over the full resolved
+# set (2026-12-30) reports one advisory with no fixed release: Pillow 13.0.0
+# CVE-2026-137940 (ImageMath divide/modulo; this repo does not call ImageMath).
+# transformers 5.25.0 fixes GHSA-p9cj-vqc4-6qf6 (`transformers serve` model pin).
 
 # Core data science libraries
 pandas==2.3.3
@@ -19,7 +21,7 @@ nltk==3.10.4
 # Deep learning (BERT/DistilBERT classifiers, FLAN-T5 trainer)
 # For a CPU-only install, add: --index-url https://download.pytorch.org/whl/cpu
 torch==2.15.0
-transformers==5.23.0
+transformers==5.25.0
 accelerate==1.15.0
 tqdm==4.70.1
 
